@@ -19,6 +19,7 @@ import json
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 app = Flask(__name__)
@@ -288,6 +289,50 @@ def rates():
     if payload is None:
         return jsonify({"error": "Exchange rates are unavailable right now."}), 502
     return jsonify(payload)
+
+
+# ---------------------------------------------------------------------------
+# CORS proxy for the blog's Video Downloader: GET /api/alldl?url=<video-url>
+# freeapi.pro sends no Access-Control-Allow-Origin header, so the browser
+# blocks direct calls from blogspot.com. This endpoint fetches it
+# server-side and returns the upstream JSON verbatim. CORS is already
+# enabled app-wide (flask-cors), so the browser can call this endpoint.
+# TikTok is NOT routed here on purpose — its behaviour via freeapi is
+# unproven; the blog page keeps tikwm for TikTok.
+# ---------------------------------------------------------------------------
+
+@app.route('/api/alldl', methods=['GET'])
+def alldl_proxy():
+    url = (request.args.get("url") or "").strip()
+    if not url:
+        return jsonify({"success": False,
+                        "error": "Missing 'url' query parameter. Usage: "
+                                 "/api/alldl?url=<youtube-video-url>"}), 400
+    if not re.match(r"^https?://", url):
+        return jsonify({"success": False,
+                        "error": "Invalid URL - must start with http:// or https://."}), 400
+    upstream = ("https://freeapi.pro/api/alldl?url="
+                + urllib.parse.quote(url, safe=""))
+    req = urllib.request.Request(
+        upstream, headers={"User-Agent": "mehrvia-yt-api/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        # Upstream failed (e.g. 500) — pass its JSON + status through verbatim.
+        body = e.read()
+        try:
+            return jsonify(json.loads(body.decode("utf-8", "replace"))), e.code
+        except Exception:
+            return jsonify({"success": False, "error": "Upstream error"}), e.code
+    except Exception as e:
+        return jsonify({"success": False,
+                        "error": "Upstream unreachable: " + str(e)[:150]}), 502
+    try:
+        return jsonify(json.loads(body.decode("utf-8", "replace"))), 200
+    except Exception:
+        return jsonify({"success": False,
+                        "error": "Upstream returned non-JSON"}), 502
 
 
 @app.route('/health', methods=['GET'])
