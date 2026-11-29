@@ -1,0 +1,16 @@
+# Render blueprint for the Universal Video Downloader (free tier, Docker).
+# Deploy: push this directory to a new GitHub repo, then in Render
+# Dashboard -> New -> Blueprint -> pick that repo. Render builds the
+# Dockerfile and runs it. PORT is injected automatically by Render for
+# web services (the backend reads it from the environment; default 8000).
+services:
+  - type: web
+    name: mehrvia-universal-downloader
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DOWNLOAD_PATH
+        value: /app/storage/downloads
+      - key: MAX_CONCURRENT
+        value: "2"
